@@ -1,2 +1,1 @@
-# Plain-Quest-RPG
-A plain 3 dimensional RPG game!
+this README has now been read O:
