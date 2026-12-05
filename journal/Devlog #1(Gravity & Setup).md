@@ -21,4 +21,4 @@ Right now, no character model or terrain, but simple lighting, camera, and shape
 
 ## Demonstration
 
-<img width="852" height="862" alt="Gravity" src="https://github.com/user-attachments/assets/01076665-6cc5-44ab-a6a7-790e8668ca0e" />
+<img width="850" height="854" alt="Gravity" src="https://github.com/user-attachments/assets/f512b8c7-ab79-4723-bb3f-38a7b22a087e" />
