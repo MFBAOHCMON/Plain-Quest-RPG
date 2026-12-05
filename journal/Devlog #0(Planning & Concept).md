@@ -1,5 +1,6 @@
 # Planning
 this document overlays my ideas and how I wish to accomplish them.
+
 date: December 1, 2026
 
 ## Overview
