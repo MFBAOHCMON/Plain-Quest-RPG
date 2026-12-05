@@ -10,7 +10,7 @@ Right now, no character model or terrain, but simple lighting, camera, and shape
 ### Setup
 - Scene, Camera, renderer, lighting, and test shapes added via THREE.js
 ### Gravity
--  Added gravity and fall velocity so user don't fall at a constant speed.
+-  Added gravity and velocity so user don't fall at a constant speed.
 - added ground collisions and bounce to increase realism in game
 
 ## Next steps:
