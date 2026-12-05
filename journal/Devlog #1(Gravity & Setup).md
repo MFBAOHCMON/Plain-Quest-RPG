@@ -15,9 +15,9 @@ Right now, no character model or terrain, but simple lighting, camera, and shape
 
 ## Next steps:
 
-- Export character model 
-- Create proper terrain
-- High quality lighting
+- Add Character Movement
+- Add character model 
+- Add Character animations
 
 ## Demonstration
 
