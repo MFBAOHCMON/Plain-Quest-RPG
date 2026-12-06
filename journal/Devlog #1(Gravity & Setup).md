@@ -22,3 +22,5 @@ Right now, no character model or terrain, but simple lighting, camera, and shape
 ## Demonstration
 
 <img width="854" height="856" alt="Gravity" src="https://github.com/user-attachments/assets/e6a2b490-f683-41a4-83d8-794d0f81fedc" />
+
+code available in: github.com/MFBAOHCMON/Plain-Quest-RPG/blob/main/Archives/%231%20(gravity%20%26%20collision).html
