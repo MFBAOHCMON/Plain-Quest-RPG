@@ -13,6 +13,6 @@ After a few years, I added simple start walk and walk animations to the characte
 
 ## Demonstration
 
-<img width="1064" height="826" alt="Animation" src="https://github.com/user-attachments/assets/2ea4e40d-4348-4064-90e2-c07669cc04d5" />
+<img width="874" height="698" alt="Animation" src="https://github.com/user-attachments/assets/b46b353e-7e3d-4cc5-822d-fddc0dc55d62" />
 
 Code available in: [Archive #4](https://github.com/MFBAOHCMON/Plain-Quest-RPG/tree/main/Archives/%234%20(Character%20Animations%20%26%20tweaks))
