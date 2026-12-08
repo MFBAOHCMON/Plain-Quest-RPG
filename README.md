@@ -25,3 +25,5 @@ Space: jump
 - For the newest version, run the installer or download the folder and run the .html file located in [Final](https://github.com/MFBAOHCMON/Plain-Quest-RPG/tree/main/Archives/Final)
 
 **Note for versions (#3+):** Because browsers block local 3D models and textures from loading directly via `file://`, you may need to run a local server (such as the **Live Server** extension in VS Code or `python -m http.server`) instead of double-clicking the `.html` file.
+
+README has been read
