@@ -31,6 +31,3 @@ The player has to explore the world, fight enemies, and enjoy this plain RPG gam
 - Build HTML UI overlays
 - Add sound effects and music
 - Optimize fps
----
-
-This read me has been read :D
