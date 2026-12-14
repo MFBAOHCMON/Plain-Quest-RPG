@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+ <meta charset="UTF-8">
+ <meta name="viewport" content="width=device-width, initial-scale=1.0">
+ <title>Plain Quest!</title>
+ <style>
+  body {
+   margin: 0;
+   overflow: hidden;
+  }
+ </style>
+</head>
+
+<body>
+ <script type="importmap">
+  {
+   "imports": {
+    "three": "https://unpkg.com/three@0.185.1/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.185.1/examples/jsm/",
+    "procedural-terrains/": "./procedural-terrains/",
+    "procedural-terrains/documents": "./procedural-terrains/documents.js",
+    "procedural-terrains/render": "./procedural-terrains/render.js",
+    "fflate": "https://cdn.jsdelivr.net/npm/fflate@0.8.3/+esm"
+   }
+  }
+ </script>
+
+ <script type="module">
+  import * as THREE from 'three'
+  import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+  import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
+  import { loadTerrainDocument } from 'procedural-terrains/documents'
+  import { TerrainRenderPipeline } from 'procedural-terrains/render'
+
+  let w = window.innerWidth
+  let h = window.innerHeight
+
+  const scene = new THREE.Scene()
+  const camera = new THREE.PerspectiveCamera(75, w / h, 0.1, 5000)
+  camera.position.z = 5
+
+  scene.background = new THREE.Color("#87ceeb")
+  scene.fog = new THREE.Fog("#87ceeb", 200, 1000)
+
+  const sunLight = new THREE.DirectionalLight("#fff2d0", 2.5)
+  sunLight.position.set(100, 120, 60)
+  sunLight.castShadow = true
+  sunLight.shadow.mapSize.set(1024, 1024)
+  sunLight.shadow.camera.left = -100
+  sunLight.shadow.camera.right = 100
+  sunLight.shadow.camera.top = 100
+  sunLight.shadow.camera.bottom = -100
+  sunLight.shadow.camera.far = 500
+  scene.add(sunLight)
+
+  const hemiLight = new THREE.HemisphereLight("#87ceeb", "#332211", 1.0)
+  scene.add(hemiLight)
+
+  const ambientLight = new THREE.AmbientLight("#ffffff", 0.4)
+  scene.add(ambientLight)
+
+  const renderer = new THREE.WebGLRenderer({ antialias: true })
+  renderer.shadowMap.enabled = true
+  renderer.setSize(w, h)
+  document.body.appendChild(renderer.domElement)
+
+  let yaw = 0
+  let pitch = 0
+  camera.rotation.order = 'YXZ'
+
+  renderer.domElement.addEventListener('click', () => {
+   renderer.domElement.requestPointerLock()
+  })
+
+  document.addEventListener('mousemove', (e) => {
+   if (document.pointerLockElement !== renderer.domElement) return
+   yaw -= e.movementX * 0.002
+   pitch -= e.movementY * 0.002
+   pitch = Math.max(-1.5, Math.min(1.5, pitch))
+  })
+
+  class Box extends THREE.Mesh {
+   constructor({ width, height, depth, color = '#00ff00', velocity = {
+    x: 0,
+    y: 0,
+    z: 0
+   },
+    position = {
+     x: 0,
+     y: 0,
+     z: 0
+    }
+   }) {
+    super(
+     new THREE.BoxGeometry(width, height, depth),
+     new THREE.MeshPhongMaterial({ color })
+    )
+
+    this.width = width
+    this.height = height
+    this.depth = depth
+
+    this.position.set(position.x, position.y, position.z)
+
+    this.right = this.position.x + this.width / 2
+    this.left = this.position.x - this.width / 2
+
+    this.bottom = this.position.y - this.height / 2
+    this.top = this.position.y + this.height / 2
+
+    this.front = this.position.z + this.depth / 2
+    this.back = this.position.z - this.depth / 2
+
+    this.velocity = velocity
+    this.gravity = -0.02
+    this.jumpPower = 0.35
+    this.isGrounded = false
+
+    this.jumpCooldown = 500
+    this.lastJumpTime = 0
+   }
+
+   updatesides() {
+    this.right = this.position.x + this.width / 2
+    this.left = this.position.x - this.width / 2
+
+    this.bottom = this.position.y - this.height / 2
+    this.top = this.position.y + this.height / 2
+
+    this.front = this.position.z + this.depth / 2
+    this.back = this.position.z - this.depth / 2
+   }
+
+   update() {
+    this.updatesides()
+
+    this.position.x += this.velocity.x
+    this.position.z += this.velocity.z
+   }
+
+   jump() {
+    const now = performance.now()
+    if (this.isGrounded && now - this.lastJumpTime >= this.jumpCooldown) {
+     this.velocity.y = this.jumpPower
+     this.isGrounded = false
+     this.lastJumpTime = now
+    }
+   }
+  }
+
+  function boxCollision({
+   box1,
+   box2
+  }) {
+   const yCollision = box1.bottom <= box2.top && box1.top >= box2.bottom
+   const xCollision = box1.right >= box2.left && box1.left <= box2.right
+   const zCollision = box1.front >= box2.back && box1.back <= box2.front
+
+   return xCollision && yCollision && zCollision
+  }
+
+  const cube = new Box({
+   width: 0.5,
+   height: 1.75,
+   depth: 0.24,
+   velocity: {
+    x: 0,
+    y: -0.01,
+    z: 0
+   }
+  })
+  cube.material.visible = false
+  cube.position.y = 200
+  scene.add(cube)
+
+  let model = null
+  let pivot = null
+  let mixer = null
+  let startAction = null
+  let walkAction = null
+  let runAction = null
+  let idleAction = null
+  let state = 'idle'
+  const clock = new THREE.Timer()
+
+  function lockHips(clip) {
+   if (!clip) return null
+   const hipsTrack = clip.tracks.find(t => t.name.includes('Hips') && t.name.includes('position')
+   )
+   if (hipsTrack) {
+    for (let i = 0; i < hipsTrack.values.length; i += 3) {
+     hipsTrack.values[i] = 0
+     hipsTrack.values[i + 2] = 0
+    }
+   }
+   return clip
+  }
+
+  const loader = new GLTFLoader()
+  loader.load('./Animations/Start_walking.glb', async (gltf) => {
+   console.log('LOADED START')
+   model = gltf.scene
+
+   model.scale.setScalar(1)
+   model.visible = false
+
+   model.traverse((child) => {
+    if (child.isMesh) {
+     child.castShadow = true
+     child.receiveShadow = true
+    }
+   })
+
+   model.position.set(0, -cube.height / 2, 0)
+
+   pivot = new THREE.Group()
+   pivot.add(model)
+   cube.add(pivot)
+
+   mixer = new THREE.AnimationMixer(model)
+
+   const startClip = lockHips(gltf.animations[0])
+   startAction = mixer.clipAction(startClip)
+   startAction.setLoop(THREE.LoopOnce, 1)
+   startAction.clampWhenFinished = true
+   startAction.paused = true
+
+   loader.load('./Animations/Walking.glb', (gltf2) => {
+    console.log('LOADED WALK')
+    const walkClip = lockHips(gltf2.animations[0])
+    walkAction = mixer.clipAction(walkClip)
+    walkAction.setLoop(THREE.LoopRepeat, Infinity)
+    walkAction.paused = true
+   })
+
+   loader.load('./Animations/Running.glb', (gltf3) => {
+    console.log('LOADED RUN')
+    const runClip = lockHips(gltf3.animations[0])
+    runAction = mixer.clipAction(runClip)
+    runAction.setLoop(THREE.LoopRepeat, Infinity)
+    runAction.paused = true
+   })
+
+   loader.load('./Animations/Idle.glb', (gltf4) => {
+    console.log('LOADED IDLE', gltf4.animations.length)
+    if (gltf4.animations.length === 0) return
+    const idleClip = lockHips(gltf4.animations[0])
+    idleAction = mixer.clipAction(idleClip)
+    idleAction.setLoop(THREE.LoopRepeat, Infinity)
+    idleAction.setEffectiveWeight(0)
+    idleAction.paused = true
+    idleAction.play()
+    if (state === 'idle') playOnly(idleAction)
+   })
+
+   const terrainDocument = {
+    "format": "procedural-terrains",
+    "schemaVersion": 1,
+    "kind": "finite",
+    "configuration": {
+     "heightScale": 560,
+     "seaLevel": 100,
+     "terrainFormationSeaLevel": 100,
+     "material": {
+      "biomeScale": 1,
+      "moistScale": 1,
+      "moistBias": 0,
+      "tempBias": 0,
+      "biomeDebug": false,
+      "snowLine": 0.7,
+      "normalStrength": 1.25,
+      "aoStrength": 0.75,
+      "aoRidge": 0,
+      "rockSlopeLo": 0.42,
+      "rockSlopeHi": 0.72,
+      "snowSlopeMin": 0.3,
+      "snowSlopeMax": 0.62,
+      "terrainDetailQuality": 3,
+      "terrainDetailScale": 0.12,
+      "terrainDetailStrength": 0.42,
+      "terrainDetailNormal": 0.18,
+      "terrainDetailNear": 32,
+      "terrainDetailFar": 64,
+      "terrainRockSlope": 0.34,
+      "terrainRockSharpness": 0.16,
+      "terrainTriplanar": true,
+      "terrainShoreRange": 12,
+      "terrainShoreWetness": 0.22,
+      "terrainDetailOpacity": 1,
+      "terrainMicroDetail": 0,
+      "terrainMacroVariation": 0.35,
+      "visualsTerrainColorVariation": 0.36,
+      "visualsTerrainHeightDetail": 0.42,
+      "visualsWetShoreStrength": 0.55,
+      "visualsRockDetail": 0.45,
+      "visualsSoilDetail": 0.35,
+      "visualsSandDetail": 0.38,
+      "visualsFoamBreakup": 0.45,
+      "visualsWetSandRange": 18,
+      "visualsShallowWaterSoftness": 0.38
+     },
+     "style": {
+      "paletteSaturation": 1,
+      "paletteContrast": 1,
+      "paletteTint": [
+       1,
+       1,
+       1
+      ],
+      "sunColor": [
+       1,
+       0.94,
+       0.82
+      ],
+      "sunIntensity": 1.25,
+      "skyAmbient": [
+       0.36,
+       0.46,
+       0.62
+      ],
+      "groundBounce": [
+       0.2,
+       0.16,
+       0.11
+      ]
+     },
+     "layout": {
+      "chunkCount": 8,
+      "chunkSize": 256
+     },
+     "source": {
+      "kind": "noise",
+      "seed": 3763755172,
+      "octaves": 7,
+      "scale": 45,
+      "strength": 1,
+      "smoothing": 0,
+      "detail": 1,
+      "persistence": 0.5,
+      "lacunarity": 2.05,
+      "ridge": 0.65,
+      "warp": 0.9,
+      "falloff": 0.2,
+      "edgeFalloffMode": "island",
+      "stack": {
+       "version": 1,
+       "globalSeed": 0,
+       "normalizeOutput": false,
+       "outputMin": 0,
+       "outputMax": 1.35,
+       "layers": [
+        {
+         "id": "Lmxmb9yan10",
+         "name": "Classic Terrain",
+         "enabled": true,
+         "type": "legacy",
+         "blendMode": "replace",
+         "strength": 1,
+         "opacity": 1,
+         "seedOffset": 0,
+         "params": {},
+         "masks": [],
+         "previewSolo": false,
+         "locked": false
+        }
+       ]
+      }
+     },
+     "quality": {
+      "lodSegments": [
+       64,
+       32,
+       16,
+       8
+      ],
+      "lodDistanceScale": 1,
+      "morphEnabled": false,
+      "mergeEnabled": true,
+      "cullingEnabled": true
+     },
+     "lighting": {
+      "sunAzimuth": 135,
+      "sunElevation": 42,
+      "fogDensity": 0.45
+     },
+     "palette": {
+      "deep": [
+       0.012,
+       0.075,
+       0.14
+      ],
+      "shallow": [
+       0.06,
+       0.29,
+       0.33
+      ],
+      "sand": [
+       0.56,
+       0.47,
+       0.3
+      ],
+      "dune": [
+       0.62,
+       0.49,
+       0.29
+      ],
+      "dryGrass": [
+       0.38,
+       0.33,
+       0.15
+      ],
+      "grass": [
+       0.13,
+       0.26,
+       0.085
+      ],
+      "forest": [
+       0.052,
+       0.14,
+       0.055
+      ],
+      "jungle": [
+       0.035,
+       0.125,
+       0.045
+      ],
+      "swamp": [
+       0.09,
+       0.13,
+       0.07
+      ],
+      "tundra": [
+       0.3,
+       0.29,
+       0.24
+      ],
+      "redRock": [
+       0.42,
+       0.235,
+       0.14
+      ],
+      "redRock2": [
+       0.56,
+       0.37,
+       0.21
+      ],
+      "rock": [
+       0.26,
+       0.235,
+       0.215
+      ],
+      "rockHi": [
+       0.38,
+       0.365,
+       0.355
+      ],
+      "snow": [
+       0.87,
+       0.89,
+       0.93
+      ],
+      "foam": [
+       0.82,
+       0.9,
+       0.94
+      ]
+     }
+    },
+    "extensions": [
+     {
+      "type": "water",
+      "mode": "legacy",
+      "parameters": {
+       "waterEnabled": true,
+       "waterHideAtZero": true,
+       "waterMode": "legacy",
+       "waterQualityPreset": "legacy",
+       "waterAutoDowngradeInfinite": true,
+       "waterLegacyOnLowFps": true,
+       "waterOpacity": 0.72,
+       "waterRoughness": 0.35,
+       "waterFresnelStrength": 1,
+       "waterRefractionStrength": 0.45,
+       "waterSpecularStrength": 1,
+       "waterCloudReflection": 1,
+       "waterBiomeColorEnabled": true,
+       "waterBiomeColorStrength": 0.55,
+       "waterNaturalColor": 0.7,
+       "waterDioramaShader": "stylized",
+       "waterDioramaReflections": "auto",
+       "waterDioramaReflectionStrength": 1,
+       "waterDioramaReflectionBlur": 0,
+       "waterDioramaReflectionDistortion": 1,
+       "waterDioramaTransparency": 0.5,
+       "waterDioramaTint": 1,
+       "waterDioramaShoreClarity": 0,
+       "waterAtmosphereInfluence": 1,
+       "waterSunResponse": 1,
+       "waterAmbientResponse": 1,
+       "waterFoamLighting": 0.65,
+       "waterDepthColorStrength": 1,
+       "waterDepthOpacityStrength": 1,
+       "waterMaxVisibleDepth": 120,
+       "waterDepthFalloff": 1,
+       "waterShallowDistance": 8,
+       "waterDeepDistance": 55,
+       "waterAbsorptionStrength": 1,
+       "waterWaveSpeed": 1,
+       "waterWaveScale": 1,
+       "waterWaveStrength": 1,
+       "waterSmallWaveStrength": 0.65,
+       "waterLargeWaveStrength": 1,
+       "waterNormalIntensity": 1,
+       "waterWaveDirection": 0,
+       "waterAnimSpeed": 1,
+       "waterFoamEnabled": true,
+       "waterFoamStrength": 0.75,
+       "waterFoamWidth": 3.2,
+       "waterFoamSoftness": 0.6,
+       "waterFoamAnimSpeed": 1,
+       "waterSlopeFoam": 0.25,
+       "waterCliffFoam": 0.3,
+       "waterUnderwaterEnabled": false,
+       "waterUnderwaterMode": "auto",
+       "waterUnderwaterFogDensity": 1,
+       "waterUnderwaterVisibility": 1,
+       "waterUnderwaterDistortion": 0.5,
+       "waterUnderwaterCaustics": 0.4,
+       "waterUnderwaterCausticsEnabled": false,
+       "waterUnderwaterCausticScale": 1,
+       "waterUnderwaterCausticSpeed": 1,
+       "waterUnderwaterCausticMinDepth": 1,
+       "waterUnderwaterCausticMinDepthFalloff": 1,
+       "waterUnderwaterParticles": false,
+       "waterUnderwaterLightShafts": false,
+       "waterSurfaceTransition": 0.8,
+       "waterReflectionQuality": 0,
+       "waterRefractionQuality": 0.6,
+       "waterFoamQuality": 0.5,
+       "waterCausticsQuality": 0.5,
+       "waterNormalResolution": 0.5,
+       "waterRenderScale": 0.75,
+       "waterUpdateFrequency": 1,
+       "waterDisableExpensiveBelowFps": 42,
+       "waterDebugView": "off",
+       "waterShowMeshBounds": false,
+       "waterShowPerfCost": false,
+       "seaLevel": 100,
+       "waterAnim": true
+      },
+      "quality": {
+       "waterQuality": 0,
+       "waterDetail": 0.4,
+       "waterReflection": 0.6,
+       "waterWaves": 0.7
+      }
+     }
+    ]
+   }
+   const terrain = await loadTerrainDocument(terrainDocument, { renderer })
+   scene.add(terrain.object)
+   const pipeline = new TerrainRenderPipeline({ renderer, terrains: [terrain] })
+   await terrain.prepare(camera)
+
+   function onResize() {
+    camera.aspect = window.innerWidth / window.innerHeight
+    camera.updateProjectionMatrix()
+    renderer.setSize(window.innerWidth, innerHeight)
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5))
+   }
+
+   window.addEventListener('resize', onResize)
+   onResize()
+
+   const keys = {
+    a: {
+     pressed: false
+    },
+    d: {
+     pressed: false
+    },
+    s: {
+     pressed: false
+    },
+    w: {
+     pressed: false
+    },
+    space: {
+     pressed: false
+    },
+    shift: { pressed: false }
+   }
+
+   window.addEventListener('keydown', (event) => {
+    switch (event.code) {
+     case 'KeyA':
+      keys.a.pressed = true
+      break
+     case 'KeyD':
+      keys.d.pressed = true
+      break
+     case 'KeyS':
+      keys.s.pressed = true
+      break
+     case 'KeyW':
+      keys.w.pressed = true
+      break
+     case 'Space':
+      event.preventDefault()
+      keys.space.pressed = true
+      break
+     case 'ShiftLeft':
+     case 'ShiftRight':
+      keys.shift.pressed = true
+      break
+    }
+   })
+
+   window.addEventListener('keyup', (event) => {
+    switch (event.code) {
+     case 'KeyA':
+      keys.a.pressed = false
+      break
+     case 'KeyD':
+      keys.d.pressed = false
+      break
+     case 'KeyS':
+      keys.s.pressed = false
+      break
+     case 'KeyW':
+      keys.w.pressed = false
+      break
+     case 'Space':
+      event.preventDefault()
+      keys.space.pressed = false
+      break
+     case 'ShiftLeft':
+     case 'ShiftRight':
+      keys.shift.pressed = false
+      break
+    }
+   })
+
+   let speedFactor = 0
+
+   function playOnly(actionToPlay) {
+    ;[startAction, walkAction, runAction, idleAction].forEach(a => {
+     if (!a) return
+     if (a === actionToPlay) {
+      a.setEffectiveWeight(1)
+      a.paused = false
+      a.play()
+     } else {
+      a.setEffectiveWeight(0)
+      a.paused = true
+     }
+    })
+   }
+
+   const groundRay = new THREE.Raycaster()
+   const downDir = new THREE.Vector3(0, -1, 0)
+   function getGroundHeight(x, z) {
+    terrain.object.updateMatrixWorld(true)
+    groundRay.set(new THREE.Vector3(x, 10000, z), downDir)
+    const hits = groundRay.intersectObject(terrain.object, true)
+    if (hits.length === 0) {
+     return null
+    }
+    let highest = -10000
+    for (const hit of hits) {
+     const mat = hit.object.material
+     if (mat && mat.isShaderMaterial) {
+      continue
+     }
+     if (hit.point.y > highest) {
+      highest = hit.point.y
+     }
+    }
+    if (highest === -10000) {
+     return null
+    }
+    return Math.max(highest, 100)
+   }
+
+   function animate() {
+    requestAnimationFrame(animate)
+
+    const delta = clock.getDelta()
+    if (mixer) mixer.update(delta)
+
+    terrain.update(delta, { camera })
+
+    const camForward = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw))
+    const camRight = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw))
+
+    let inputX = 0
+    let inputZ = 0
+    if (keys.a.pressed) inputX = -1
+    else if (keys.d.pressed) inputX = 1
+    if (keys.s.pressed) inputZ = 1
+    else if (keys.w.pressed) inputZ = -1
+
+    const wantToMove = inputX !== 0 || inputZ !== 0
+
+    const isSprinting = keys.shift.pressed && wantToMove
+
+    if (wantToMove && isSprinting) {
+     if (state !== 'sprinting') {
+      if (runAction) {
+       runAction.reset()
+       playOnly(runAction)
+      }
+      state = 'sprinting'
+     }
+     speedFactor = 2
+    } else if (wantToMove) {
+     if (state !== 'walking') {
+      if (walkAction) {
+       walkAction.reset()
+       playOnly(walkAction)
+      }
+      state = 'walking'
+     }
+     speedFactor = 1
+    } else {
+     if (state !== 'idle') {
+      if (idleAction) playOnly(idleAction)
+      state = 'idle'
+     }
+     speedFactor = 0
+    }
+
+    const moveDir = new THREE.Vector3()
+    if (wantToMove) {
+     moveDir.addScaledVector(camForward, -inputZ)
+     moveDir.addScaledVector(camRight, inputX)
+     moveDir.normalize()
+    }
+
+    cube.velocity.x = moveDir.x * 0.15 * speedFactor
+    cube.velocity.z = moveDir.z * 0.15 * speedFactor
+
+    if (keys.space.pressed) {
+     cube.jump()
+    }
+    cube.update()
+    cube.velocity.y += cube.gravity
+    cube.velocity.y = Math.max(cube.velocity.y, -1.5)
+    cube.position.y += cube.velocity.y
+
+    const _ray = window._groundRay || (window._groundRay = new THREE.Raycaster())
+    _ray.set(new THREE.Vector3(cube.position.x, 10000, cube.position.z), new THREE.Vector3(0, -1, 0))
+    const _hits = _ray.intersectObject(terrain.object, true)
+    let terrainH = window._lastGroundH ?? 140
+    let best = -10000
+    for (const hit of _hits) {
+     if (hit.object.material && hit.object.material.isShaderMaterial) continue
+     if (hit.point.y > best) best = hit.point.y
+    }
+    if (best !== -10000) {
+     terrainH = Math.max(best, 100)
+     window._lastGroundH = terrainH
+    }
+    const standY = terrainH + cube.height / 2
+    if (cube.position.y <= standY) {
+     cube.position.y = standY
+     cube.velocity.y = 0
+     cube.isGrounded = true
+    } else {
+     cube.isGrounded = false
+    }
+
+    camera.position.set(cube.position.x, cube.position.y + 1.6, cube.position.z)
+    camera.rotation.set(pitch, yaw, 0)
+    if (pivot) pivot.rotation.y = yaw
+    pipeline.render(scene, camera)
+   }
+
+   animate()
+  })
+ </script>
+</body>
+
+</html>
