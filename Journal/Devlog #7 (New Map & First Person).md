@@ -9,7 +9,7 @@ Added a new map, first person view, and a new found hate for debugging
 
 ## Map 
 
-Added a new mountain-range map with realistic water, and semi-realistic terrain. So far my controls broke 5 times, but I managed to fix that, and player starts no-clipping through the map. Will take car of that tomorrow.
+Added a new mountain-range map with realistic water, and semi-realistic terrain. So far my controls broke 5 times, but I managed to fix that, and player starts no-clipping through the map. Will take care of that tomorrow.
 
 ## Demonstration
 
