@@ -28,10 +28,10 @@ Space: jump
 
 ## How to run it
 Pick one of the 2 methods:
+**BEWARE OF LAG**
+1.Visit [live demo](https://mfbaohcmon.github.io/Plain-Quest-RPG/) (recommended)
 
-1.Visit [live demo]() (recommended)
-
-2. Download the [final](https://github.com/MFBAOHCMON/Plain-Quest-RPG/tree/main/Final) project and run it
+2. Download the [final](https://github.com/MFBAOHCMON/Plain-Quest-RPG/tree/main/docs) project and run it
 
 **Note for metho 2:** Because browsers block local 3D models and textures from loading directly via `file://`, you may need to run a local server (such as the **Live Server** extension in VS Code or `python -m http.server`) instead of double-clicking the `.html` file.
 
