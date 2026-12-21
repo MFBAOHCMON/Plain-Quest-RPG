@@ -29,6 +29,7 @@ Space: jump
 ## How to run it
 Pick one of the 2 methods:
 **BEWARE OF LAG**
+
 1.Visit [live demo](https://mfbaohcmon.github.io/Plain-Quest-RPG/) (recommended)
 
 2. Download the [final](https://github.com/MFBAOHCMON/Plain-Quest-RPG/tree/main/docs) project and run it
