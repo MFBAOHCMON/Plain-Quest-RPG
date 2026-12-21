@@ -39,4 +39,9 @@ Pick one of the 2 methods:
 
 **Note for metho 2:** Because browsers block local 3D models and textures from loading directly via `file://`, you may need to run a local server (such as the **Live Server** extension in VS Code or `python -m http.server`) instead of double-clicking the `.html` file.
 
+## AI Declaration
+
+Used AI to pinpoint errors to help debug
+
+
 README has been read!
